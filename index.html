@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Kitchen Quest VR — setup test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fdf3e4; font-family: system-ui, sans-serif; touch-action: none; }
+  canvas { display: block; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+           background: #fdf3e4; color: #5a3b1e; text-align: center; padding: 24px; z-index: 10; }
+  #start h1 { margin: 0; font-size: 28px; }
+  #start p { margin: 0; max-width: 320px; line-height: 1.4; }
+  button { font: inherit; font-size: 18px; padding: 12px 22px; border-radius: 999px; border: 0; background: #f08a3c; color: #fff; }
+  #bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 5; }
+  #bar button { font-size: 14px; padding: 8px 14px; background: rgba(90,59,30,.8); }
+  #msg { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,.9); color: #5a3b1e;
+         padding: 8px 14px; border-radius: 12px; font-size: 15px; z-index: 5; text-align: center; }
+</style>
+</head>
+<body>
+<div id="start">
+  <h1>🍳 Kitchen Quest VR</h1>
+  <p>Setup test: turn your phone to look around the kitchen. Look at the egg until the ring fills up.</p>
+  <button id="go">Start</button>
+</div>
+<div id="msg">Look at the egg 🥚</div>
+<div id="bar"><button id="vr">VR mode</button></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { StereoEffect } from 'three/addons/effects/StereoEffect.js';
+
+/* ---------- scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const stereo = new StereoEffect(renderer);
+stereo.setSize(innerWidth, innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xfdf3e4);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 50);
+camera.position.set(0, 1.5, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9b99b, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(2, 4, 1); scene.add(sun);
+
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 });
+const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); scene.add(m); return m; };
+
+// room
+const room = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 6), new THREE.MeshStandardMaterial({ color: 0xfbe7cf, side: THREE.BackSide }));
+room.position.y = 1.5; scene.add(room);
+box(6, .01, 6, 0xe8c9a4, 0, .005, 0);                 // floor
+// counter in front + stove
+box(3, .9, .7, 0xffffff, 0, .45, -1.6);               // cabinet
+box(3.1, .06, .76, 0x9fc6c9, 0, .93, -1.6);           // counter top
+box(.8, .04, .6, 0x333333, .7, .98, -1.6);            // stove top
+const burner = new THREE.Mesh(new THREE.TorusGeometry(.12, .015, 8, 24), mat(0xff5a3c));
+burner.rotation.x = -Math.PI / 2; burner.position.set(.7, 1.01, -1.6); scene.add(burner);
+// pan
+const pan = new THREE.Mesh(new THREE.CylinderGeometry(.16, .14, .05, 24), mat(0x444444));
+pan.position.set(.7, 1.04, -1.6); scene.add(pan);
+box(.25, .02, .03, 0x444444, 1.0, 1.06, -1.6);        // handle
+// side counter with fridge
+box(.8, 1.9, .7, 0xdfe8ef, -2.5, .95, -1.2);          // fridge
+box(.7, .9, 2, 0xffffff, 2.6, .45, 0);                // right counter
+box(.76, .06, 2.1, 0x9fc6c9, 2.6, .93, 0);
+
+// the egg (target)
+const egg = new THREE.Mesh(new THREE.SphereGeometry(.07, 24, 16), mat(0xfff8ec));
+egg.scale.set(1, 1.3, 1); egg.position.set(-.5, 1.05, -1.5); scene.add(egg);
+
+/* ---------- gaze reticle (fills while looking at the egg) ---------- */
+const reticle = new THREE.Group();
+const dot = new THREE.Mesh(new THREE.CircleGeometry(.004, 16), new THREE.MeshBasicMaterial({ color: 0x5a3b1e, depthTest: false }));
+const ringBg = new THREE.Mesh(new THREE.RingGeometry(.010, .013, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, opacity: .6, transparent: true, depthTest: false }));
+let ringFill = null;
+reticle.add(dot, ringBg); reticle.position.z = -.5; reticle.renderOrder = 999;
+camera.add(reticle); scene.add(camera);
+
+const GAZE_SECONDS = 1.5;
+let gaze = 0, picked = false;
+const ray = new THREE.Raycaster(), center = new THREE.Vector2(0, 0);
+const msg = document.getElementById('msg');
+
+function setFill(p) {
+  if (ringFill) { reticle.remove(ringFill); ringFill.geometry.dispose(); }
+  if (p <= 0) { ringFill = null; return; }
+  ringFill = new THREE.Mesh(new THREE.RingGeometry(.010, .013, 32, 1, Math.PI / 2, -p * Math.PI * 2),
+    new THREE.MeshBasicMaterial({ color: 0xf08a3c, depthTest: false }));
+  reticle.add(ringFill);
+}
+
+/* ---------- looking around: phone gyroscope, or drag on desktop ---------- */
+let orient = null, screenAngle = 0, yaw = 0, pitch = 0;
+const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion(),
+      q1 = new THREE.Quaternion(-Math.sqrt(.5), 0, 0, Math.sqrt(.5));
+addEventListener('deviceorientation', e => { if (e.alpha !== null) orient = e; });
+const readScreen = () => { screenAngle = (screen.orientation?.angle ?? window.orientation ?? 0); };
+addEventListener('orientationchange', readScreen); readScreen();
+
+function applyOrientation() {
+  if (orient) {
+    const r = THREE.MathUtils.degToRad;
+    euler.set(r(orient.beta), r(orient.alpha), -r(orient.gamma), 'YXZ');
+    camera.quaternion.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee, -r(screenAngle)));
+  } else {
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  }
+}
+let drag = null;
+addEventListener('pointerdown', e => drag = { x: e.clientX, y: e.clientY });
+addEventListener('pointerup', () => drag = null);
+addEventListener('pointermove', e => {
+  if (!drag || orient) return;
+  yaw += (e.clientX - drag.x) * .005; pitch = THREE.MathUtils.clamp(pitch + (e.clientY - drag.y) * .005, -1.3, 1.3);
+  drag = { x: e.clientX, y: e.clientY };
+});
+
+/* ---------- start + VR toggle ---------- */
+document.getElementById('go').onclick = async () => {
+  // iPhone needs permission for motion sensors (only works on https)
+  if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
+    try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  }
+  document.getElementById('start').remove();
+};
+let vr = false;
+document.getElementById('vr').onclick = e => { e.stopPropagation(); vr = !vr; e.target.textContent = vr ? 'Normal view' : 'VR mode'; };
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); stereo.setSize(innerWidth, innerHeight);
+});
+
+/* ---------- loop ---------- */
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  applyOrientation();
+  ray.setFromCamera(center, camera);
+  const looking = !picked && ray.intersectObject(egg).length > 0;
+  gaze = looking ? gaze + dt : 0;
+  setFill(Math.min(gaze / GAZE_SECONDS, 1));
+  if (gaze >= GAZE_SECONDS) {
+    picked = true; gaze = 0; setFill(0);
+    egg.position.set(.7, 1.1, -1.6);            // egg jumps into the pan
+    msg.textContent = 'It works! The egg is in the pan 🍳';
+  }
+  if (!picked) egg.rotation.y += dt;
+  vr ? stereo.render(scene, camera) : renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
