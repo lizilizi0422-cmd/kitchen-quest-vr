@@ -6,26 +6,41 @@
 <title>Kitchen Quest VR — setup test</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #fdf3e4; font-family: system-ui, sans-serif; touch-action: none; }
-  canvas { display: block; }
-  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  canvas { display: block; position: fixed; inset: 0; z-index: 1; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; display: none; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
            background: #fdf3e4; color: #5a3b1e; text-align: center; padding: 24px; z-index: 10; }
   #start h1 { margin: 0; font-size: 28px; }
-  #start p { margin: 0; max-width: 320px; line-height: 1.4; }
-  button { font: inherit; font-size: 18px; padding: 12px 22px; border-radius: 999px; border: 0; background: #f08a3c; color: #fff; }
-  #bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 5; }
-  #bar button { font-size: 14px; padding: 8px 14px; background: rgba(90,59,30,.8); }
-  #msg { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,.9); color: #5a3b1e;
-         padding: 8px 14px; border-radius: 12px; font-size: 15px; z-index: 5; text-align: center; }
+  #start p { margin: 0 0 6px; max-width: 320px; line-height: 1.4; }
+  button { font: inherit; font-size: 18px; padding: 12px 22px; border-radius: 999px; border: 0; background: #f08a3c; color: #fff; min-width: 240px; }
+  button.alt { background: #fff; color: #5a3b1e; border: 2px solid #f08a3c; }
+  #start small { opacity: .7; max-width: 300px; }
+  #ui { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,.92); color: #5a3b1e;
+         padding: 8px 14px; border-radius: 12px; font-size: 15px; text-align: center; max-width: 85%; }
+  #bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+  #bar button { font-size: 14px; padding: 8px 14px; min-width: 0; background: rgba(90,59,30,.8); }
+  #dot { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; border: 3px solid #fff; background: #f08a3c; box-shadow: 0 0 4px rgba(0,0,0,.4); }
+  .hide { display: none !important; }
 </style>
 </head>
 <body>
+<video id="cam" playsinline muted autoplay></video>
+
 <div id="start">
-  <h1>🍳 Kitchen Quest VR</h1>
-  <p>Setup test: turn your phone to look around the kitchen. Look at the egg until the ring fills up.</p>
-  <button id="go">Start</button>
+  <h1>🍳 Kitchen Quest</h1>
+  <p>Cook in your real kitchen! Point your phone at a table or counter.</p>
+  <button id="goXR" class="hide">Place on a real surface (AR)</button>
+  <button id="goCam">Use my camera</button>
+  <button id="goVR" class="alt">Virtual kitchen (VR)</button>
+  <small id="note"></small>
 </div>
-<div id="msg">Look at the egg 🥚</div>
-<div id="bar"><button id="vr">VR mode</button></div>
+
+<div id="ui">
+  <div id="msg">Look at the egg 🥚</div>
+  <div id="dot" class="hide"></div>
+  <div id="bar"><button id="vr" class="hide">VR mode</button><button id="recenter" class="hide">Bring kitchen here</button></div>
+</div>
 
 <script type="importmap">
 { "imports": {
@@ -37,126 +52,224 @@
 import * as THREE from 'three';
 import { StereoEffect } from 'three/addons/effects/StereoEffect.js';
 
-/* ---------- scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const $ = id => document.getElementById(id);
+const msg = $('msg');
+
+/* ---------- renderer + scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
 document.body.appendChild(renderer.domElement);
 const stereo = new StereoEffect(renderer);
 stereo.setSize(innerWidth, innerHeight);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xfdf3e4);
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 50);
-camera.position.set(0, 1.5, 0);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.02, 50);
+scene.add(camera);
 scene.add(new THREE.HemisphereLight(0xffffff, 0xd9b99b, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(2, 4, 1); scene.add(sun);
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 3, 1); scene.add(sun);
 
 const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 });
-const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); scene.add(m); return m; };
+const box = (parent, w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); parent.add(m); return m; };
 
-// room
-const room = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 6), new THREE.MeshStandardMaterial({ color: 0xfbe7cf, side: THREE.BackSide }));
-room.position.y = 1.5; scene.add(room);
-box(6, .01, 6, 0xe8c9a4, 0, .005, 0);                 // floor
-// counter in front + stove
-box(3, .9, .7, 0xffffff, 0, .45, -1.6);               // cabinet
-box(3.1, .06, .76, 0x9fc6c9, 0, .93, -1.6);           // counter top
-box(.8, .04, .6, 0x333333, .7, .98, -1.6);            // stove top
-const burner = new THREE.Mesh(new THREE.TorusGeometry(.12, .015, 8, 24), mat(0xff5a3c));
-burner.rotation.x = -Math.PI / 2; burner.position.set(.7, 1.01, -1.6); scene.add(burner);
-// pan
-const pan = new THREE.Mesh(new THREE.CylinderGeometry(.16, .14, .05, 24), mat(0x444444));
-pan.position.set(.7, 1.04, -1.6); scene.add(pan);
-box(.25, .02, .03, 0x444444, 1.0, 1.06, -1.6);        // handle
-// side counter with fridge
-box(.8, 1.9, .7, 0xdfe8ef, -2.5, .95, -1.2);          // fridge
-box(.7, .9, 2, 0xffffff, 2.6, .45, 0);                // right counter
-box(.76, .06, 2.1, 0x9fc6c9, 2.6, .93, 0);
+/* ---------- the cooking set (real size, origin = table surface) ---------- */
+const kitchen = new THREE.Group();
+box(kitchen, .42, .04, .32, 0x333333, .12, .02, 0);            // little stove
+const burner = new THREE.Mesh(new THREE.TorusGeometry(.08, .01, 8, 24), mat(0xff5a3c));
+burner.rotation.x = -Math.PI / 2; burner.position.set(.12, .041, 0); kitchen.add(burner);
+const pan = new THREE.Mesh(new THREE.CylinderGeometry(.11, .095, .035, 28), mat(0x444444));
+pan.position.set(.12, .06, 0); kitchen.add(pan);
+box(kitchen, .17, .014, .022, 0x444444, .33, .07, 0);         // pan handle
+const plate = new THREE.Mesh(new THREE.CylinderGeometry(.09, .07, .015, 28), mat(0xffffff));
+plate.position.set(-.3, .008, .05); kitchen.add(plate);
+const egg = new THREE.Mesh(new THREE.SphereGeometry(.035, 24, 16), mat(0xfff8ec));
+egg.scale.set(1, 1.3, 1); egg.position.set(-.2, .045, -.08); kitchen.add(egg);
+// soft shadow so it sits on the real table
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(.4, 32),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .18, depthWrite: false }));
+shadow.rotation.x = -Math.PI / 2; shadow.position.y = .001; shadow.scale.set(1.1, .6, 1); kitchen.add(shadow);
+kitchen.visible = false;
+scene.add(kitchen);
 
-// the egg (target)
-const egg = new THREE.Mesh(new THREE.SphereGeometry(.07, 24, 16), mat(0xfff8ec));
-egg.scale.set(1, 1.3, 1); egg.position.set(-.5, 1.05, -1.5); scene.add(egg);
+/* ---------- virtual room (only in VR mode) ---------- */
+const room = new THREE.Group();
+const walls = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 6), new THREE.MeshStandardMaterial({ color: 0xfbe7cf, side: THREE.BackSide }));
+walls.position.y = 1.5; room.add(walls);
+box(room, 6, .01, 6, 0xe8c9a4, 0, .005, 0);
+box(room, 3, .9, .7, 0xffffff, 0, .45, -1.4);
+box(room, 3.1, .06, .76, 0x9fc6c9, 0, .93, -1.4);
+box(room, .8, 1.9, .7, 0xdfe8ef, -2.5, .95, -1.2);
+room.visible = false; scene.add(room);
 
-/* ---------- gaze reticle (fills while looking at the egg) ---------- */
+/* ---------- gaze reticle ---------- */
 const reticle = new THREE.Group();
-const dot = new THREE.Mesh(new THREE.CircleGeometry(.004, 16), new THREE.MeshBasicMaterial({ color: 0x5a3b1e, depthTest: false }));
-const ringBg = new THREE.Mesh(new THREE.RingGeometry(.010, .013, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, opacity: .6, transparent: true, depthTest: false }));
+const flat = (geo, color, opacity = 1) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false }));
+reticle.add(flat(new THREE.CircleGeometry(.004, 16), 0x5a3b1e), flat(new THREE.RingGeometry(.010, .013, 32), 0xffffff, .7));
+reticle.position.z = -.5; reticle.renderOrder = 999;
 let ringFill = null;
-reticle.add(dot, ringBg); reticle.position.z = -.5; reticle.renderOrder = 999;
-camera.add(reticle); scene.add(camera);
-
-const GAZE_SECONDS = 1.5;
-let gaze = 0, picked = false;
-const ray = new THREE.Raycaster(), center = new THREE.Vector2(0, 0);
-const msg = document.getElementById('msg');
-
 function setFill(p) {
-  if (ringFill) { reticle.remove(ringFill); ringFill.geometry.dispose(); }
-  if (p <= 0) { ringFill = null; return; }
-  ringFill = new THREE.Mesh(new THREE.RingGeometry(.010, .013, 32, 1, Math.PI / 2, -p * Math.PI * 2),
-    new THREE.MeshBasicMaterial({ color: 0xf08a3c, depthTest: false }));
-  reticle.add(ringFill);
+  if (ringFill) { reticle.remove(ringFill); ringFill.geometry.dispose(); ringFill = null; }
+  if (p > 0) { ringFill = flat(new THREE.RingGeometry(.010, .013, 32, 1, Math.PI / 2, -p * Math.PI * 2), 0xf08a3c); reticle.add(ringFill); }
 }
 
-/* ---------- looking around: phone gyroscope, or drag on desktop ---------- */
+/* ---------- AR surface marker (WebXR hit-test) ---------- */
+const marker = new THREE.Mesh(new THREE.RingGeometry(.08, .1, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xf08a3c }));
+marker.matrixAutoUpdate = false; marker.visible = false; scene.add(marker);
+
+/* ---------- looking around with the gyroscope (camera + VR modes) ---------- */
 let orient = null, screenAngle = 0, yaw = 0, pitch = 0;
 const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion(),
       q1 = new THREE.Quaternion(-Math.sqrt(.5), 0, 0, Math.sqrt(.5));
 addEventListener('deviceorientation', e => { if (e.alpha !== null) orient = e; });
 const readScreen = () => { screenAngle = (screen.orientation?.angle ?? window.orientation ?? 0); };
 addEventListener('orientationchange', readScreen); readScreen();
-
 function applyOrientation() {
   if (orient) {
     const r = THREE.MathUtils.degToRad;
     euler.set(r(orient.beta), r(orient.alpha), -r(orient.gamma), 'YXZ');
     camera.quaternion.setFromEuler(euler).multiply(q1).multiply(q0.setFromAxisAngle(zee, -r(screenAngle)));
-  } else {
-    camera.rotation.set(pitch, yaw, 0, 'YXZ');
-  }
+  } else camera.rotation.set(pitch, yaw, 0, 'YXZ');
 }
-let drag = null;
+let drag = null;   // desktop testing: drag to look
 addEventListener('pointerdown', e => drag = { x: e.clientX, y: e.clientY });
 addEventListener('pointerup', () => drag = null);
 addEventListener('pointermove', e => {
-  if (!drag || orient) return;
+  if (!drag || orient || mode === 'xr') return;
   yaw += (e.clientX - drag.x) * .005; pitch = THREE.MathUtils.clamp(pitch + (e.clientY - drag.y) * .005, -1.3, 1.3);
   drag = { x: e.clientX, y: e.clientY };
 });
 
-/* ---------- start + VR toggle ---------- */
-document.getElementById('go').onclick = async () => {
-  // iPhone needs permission for motion sensors (only works on https)
+// put the kitchen on the "table" in front of where the phone points
+function placeInFront(dist = .9, drop = .45) {
+  camera.updateMatrixWorld();
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0;
+  if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
+  f.normalize();
+  kitchen.position.copy(camera.position).addScaledVector(f, dist); kitchen.position.y = camera.position.y - drop;
+  kitchen.rotation.y = Math.atan2(-f.x, -f.z);
+  kitchen.visible = true;
+}
+
+/* ---------- modes ---------- */
+let mode = null;            // 'xr' | 'cam' | 'vr'
+let stereoOn = false, needPlace = false;
+
+async function askMotion() {
   if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
     try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
   }
-  document.getElementById('start').remove();
+}
+
+// 1) Real AR with surfaces (Android Chrome)
+if (navigator.xr?.isSessionSupported) {
+  navigator.xr.isSessionSupported('immersive-ar').then(ok => {
+    if (ok) { $('goXR').classList.remove('hide'); $('note').textContent = 'Your phone supports real AR: the kitchen will sit on your table.'; }
+  }).catch(() => {});
+}
+let hitSource = null, xrPlaced = false;
+$('goXR').onclick = async () => {
+  const session = await navigator.xr.requestSession('immersive-ar',
+    { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('ui') } });
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  const viewer = await session.requestReferenceSpace('viewer');
+  hitSource = await session.requestHitTestSource({ space: viewer });
+  session.addEventListener('select', () => {
+    if (!xrPlaced && marker.visible) {
+      kitchen.position.setFromMatrixPosition(marker.matrix);
+      const cam = renderer.xr.getCamera();
+      const p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+      kitchen.rotation.y = Math.atan2(p.x - kitchen.position.x, p.z - kitchen.position.z);
+      kitchen.visible = true; xrPlaced = true; marker.visible = false;
+      msg.textContent = 'Look at the egg 🥚';
+    }
+  });
+  session.addEventListener('end', () => location.reload());
+  mode = 'xr'; begin(); $('dot').classList.remove('hide');
+  msg.textContent = 'Move your phone slowly over the table, then tap to place the kitchen';
 };
-let vr = false;
-document.getElementById('vr').onclick = e => { e.stopPropagation(); vr = !vr; e.target.textContent = vr ? 'Normal view' : 'VR mode'; };
+
+// 2) Camera view + gyroscope (iPhone and everything else)
+$('goCam').onclick = async () => {
+  await askMotion();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    $('cam').srcObject = stream; $('cam').style.display = 'block';
+  } catch (e) {
+    await startVR();
+    msg.textContent = "Camera not available (it needs https and permission), so here's the virtual kitchen";
+    return;
+  }
+  mode = 'cam'; needPlace = true; begin();
+  $('recenter').classList.remove('hide');
+};
+
+// 3) Fully virtual kitchen, with split-screen for a cardboard viewer
+async function startVR() {
+  await askMotion();
+  mode = 'vr'; room.visible = true; scene.background = new THREE.Color(0xfdf3e4);
+  camera.position.set(0, 1.5, 0);
+  kitchen.position.set(0, .96, -1.3); kitchen.rotation.y = 0; kitchen.visible = true;
+  $('vr').classList.remove('hide'); begin();
+}
+$('goVR').onclick = startVR;
+
+function begin() {
+  $('start').remove();
+  if (mode !== 'xr') camera.add(reticle);
+}
+$('vr').onclick = e => { stereoOn = !stereoOn; e.target.textContent = stereoOn ? 'Normal view' : 'VR mode'; };
+$('recenter').onclick = () => placeInFront();
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); stereo.setSize(innerWidth, innerHeight);
 });
 
-/* ---------- loop ---------- */
+/* ---------- game loop ---------- */
+const GAZE_SECONDS = 1.5;
+let gaze = 0, picked = false;
+const ray = new THREE.Raycaster(), origin = new THREE.Vector3(), dir = new THREE.Vector3();
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
+
+renderer.setAnimationLoop((t, frame) => {
   const dt = clock.getDelta();
-  applyOrientation();
-  ray.setFromCamera(center, camera);
-  const looking = !picked && ray.intersectObject(egg).length > 0;
-  gaze = looking ? gaze + dt : 0;
-  setFill(Math.min(gaze / GAZE_SECONDS, 1));
-  if (gaze >= GAZE_SECONDS) {
-    picked = true; gaze = 0; setFill(0);
-    egg.position.set(.7, 1.1, -1.6);            // egg jumps into the pan
-    msg.textContent = 'It works! The egg is in the pan 🍳';
+  let eye = camera;
+
+  if (mode === 'xr') {
+    eye = renderer.xr.getCamera();
+    if (frame && hitSource && !xrPlaced) {
+      const hits = frame.getHitTestResults(hitSource);
+      const pose = hits.length && hits[0].getPose(renderer.xr.getReferenceSpace());
+      marker.visible = !!pose;
+      if (pose) marker.matrix.fromArray(pose.transform.matrix);
+    }
+  } else if (mode) {
+    applyOrientation();
+    if (needPlace && (orient || mode === 'cam')) { placeInFront(); needPlace = false; }
   }
-  if (!picked) egg.rotation.y += dt;
-  vr ? stereo.render(scene, camera) : renderer.render(scene, camera);
+
+  // gaze: what is in the middle of the screen?
+  if (mode && kitchen.visible && !picked) {
+    eye.updateMatrixWorld();
+    origin.setFromMatrixPosition(eye.matrixWorld);
+    dir.set(0, 0, -1).transformDirection(eye.matrixWorld);
+    ray.set(origin, dir);
+    gaze = ray.intersectObject(egg).length ? gaze + dt : 0;
+    setFill(Math.min(gaze / GAZE_SECONDS, 1));
+    if (mode === 'xr') msg.textContent = gaze > 0 ? 'Keep looking… 🥚' : 'Point the middle of the screen at the egg 🥚';
+    if (gaze >= GAZE_SECONDS) {
+      picked = true; setFill(0);
+      egg.position.set(.12, .09, 0);            // egg jumps into the pan
+      msg.textContent = 'It works! The egg is in the pan 🍳';
+    }
+    egg.rotation.y += dt;
+  }
+
+  if (mode === 'vr' && stereoOn) stereo.render(scene, camera);
+  else renderer.render(scene, camera);
 });
 </script>
 </body>
