@@ -1,10 +1,11 @@
 /* =========================================================
    Kitchen Quest VR — I Am The Chef: HOTDOG (phone, landscape)
    - The phone's back camera shows YOUR real stove.
-   - Pinch your burner once, so the game knows where it is.
+   - Point at your burner once, so the game knows where it is.
    - Glass panels like the Unity prototype: INGREDIENT / SAUCE / UTENSIL.
-   - Pinch an item in a panel → a 3D version appears in your hand →
-     bring it to the pan and open your fingers.
+   - Point at an item and hold still → a 3D version follows your finger →
+     bring it to the pan and hold still to put it down.
+     (Touch the screen works too: tap, or drag and let go.)
    Hand tracking: MediaPipe. Mouse / touch drag works too.
    ========================================================= */
 import * as THREE from 'three';
@@ -45,12 +46,12 @@ const SAFETY = {
 };
 // target: where you let go — 'burner', 'pan' or 'plate'. how: 'drop' | 'pour' (hold) | 'shake'
 const STEPS = [
-  { text: 'Put the pan on the stove',       item: 'pan',     target: 'burner', how: 'drop',  hint: 'Open UTENSIL and pinch the PAN.' },
+  { text: 'Put the pan on the stove',       item: 'pan',     target: 'burner', how: 'drop',  hint: 'Open UTENSIL and choose the PAN.' },
   { text: 'Pour a little olive oil',        item: 'oil',     target: 'pan',    how: 'pour',  hint: 'Oil lives in the SAUCE tab.' },
   { text: 'Put the sausage in the pan',     item: 'sausage', target: 'pan',    how: 'drop',  hint: 'Sausage is a PROTEIN. Look in INGREDIENT → PROTEIN!' },
-  { text: 'Turn the knob: fire on',         item: 'knob',    danger: 'stove',                hint: 'Pinch the knob next to the pan.' },
+  { text: 'Turn the knob: fire on',         item: 'knob',    danger: 'stove',                hint: 'Point at the knob next to the pan.' },
   { text: 'Shake a little pepper',          item: 'pepper',  target: 'pan',    how: 'shake', hint: 'A warm, spicy powder… find it in SAUCE.' },
-  { text: 'Turn the knob: fire off',        item: 'knob',                                    hint: 'Always turn the fire off! Pinch the knob.' },
+  { text: 'Turn the knob: fire off',        item: 'knob',                                    hint: 'Always turn the fire off! Point at the knob.' },
   { text: 'Put a plate next to the pan',    item: 'plate',   target: 'free',   how: 'drop',  hint: 'Look in UTENSIL for something to serve on.' },
   { text: 'Put the bun on the plate',       item: 'bun',     target: 'plate',  how: 'drop',  hint: 'Buns are CARBS. Look in INGREDIENT → CARBS!' },
   { text: 'Use the spatula: sausage → bun', item: 'spatula', target: 'pan',    how: 'drop',  hint: "Don't use fingers, the sausage is hot! Find a tool in UTENSIL.", danger: 'hotfood' },
@@ -91,7 +92,8 @@ let tab = 'ingredient', cat = null;
 function row(attrs, img, name, desc) { return `<div class="row" ${attrs}><img src="${img}" alt=""><div><b>${name}</b><span>${desc}</span></div></div>`; }
 function renderList() {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.pick === 'tab:' + tab));
-  const back = document.querySelector('#left .back');
+  const back = document.querySelector('#left .back'), head = document.querySelector('#left header');
+  head.classList.toggle('backable', !!cat); cat ? head.setAttribute('data-pick', 'back') : head.removeAttribute('data-pick');
   let html = '';
   if (tab === 'ingredient' && !cat) {
     $('leftTitle').textContent = 'INGREDIENT'; back.style.visibility = 'hidden';
@@ -131,7 +133,7 @@ function pickDom(el) {
   else if (v.startsWith('item:')) return takeItem(v.slice(5), el);
   else if (v === 'ok') closeSafety();
   else if (v === 'again') location.reload();
-  else if (v === 'recenter') { placing = true; say('Pinch (or tap) the middle of your burner.'); }
+  else if (v === 'recenter') { placing = true; say(`Point at (or tap) the middle of your burner${hand.source === 'hand' ? ' and hold still' : ''}.`); }
 }
 
 /* ---------------- three.js scene ---------------- */
@@ -256,7 +258,7 @@ function anchorAt(x, y) {
 /* ---------------- the hand (MediaPipe or mouse/touch) ---------------- */
 const hand = { x: innerWidth / 2, y: innerHeight / 2, pinch: false, seen: false, source: null };
 let held = null, heldStep = -1, lastY = 0, shakeDir = 0, shakes = 0, pourT = 0, overT = 0;
-let placing = true;        // first: pinch the burner
+let placing = true;        // first: show the game your burner
 const ray = new THREE.Raycaster();
 
 function screenOf(obj) { const p = V(0, obj.userData.center || 0, 0); obj.localToWorld(p); p.project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }
@@ -270,7 +272,20 @@ const spotOf = t => t === 'plate' ? (plate ? plate.position : PLATE_SPOT) : V(0,
 const near = (p, t) => p && Math.hypot(p.x - spotOf(t).x, p.z - spotOf(t).z) < (t === 'plate' ? .12 : .13);
 const handOver = t => near(held?.position, t) || near(handAt(.02), t);
 
-function domUnder(x, y) { const el = document.elementFromPoint(x, y); return el?.closest?.('[data-pick]'); }
+const MAGNET = 46;   // px: a button this close to your finger still counts (fingers are big!)
+function domUnder(x, y, r = MAGNET) {
+  const hit = document.elementFromPoint(x, y)?.closest?.('[data-pick]'); if (hit || !r) return hit;
+  let best = null, bd = r;
+  for (const el of document.querySelectorAll('[data-pick]')) {
+    if (!el.offsetParent && el.tagName !== 'HEADER') continue;
+    const b = el.getBoundingClientRect(); if (!b.width) continue;
+    const dx = Math.max(b.left - x, 0, x - b.right), dy = Math.max(b.top - y, 0, y - b.bottom), d = Math.hypot(dx, dy);
+    const top = document.elementFromPoint(Math.min(Math.max(x, b.left + 2), b.right - 2), Math.min(Math.max(y, b.top + 2), b.bottom - 2));
+    if (d < bd && top && el.contains(top)) { bd = d; best = el; }   // only buttons you can actually see
+  }
+  return best;
+}
+const overPanel = (x, y) => !!document.elementFromPoint(x, y)?.closest?.('.panel, #tabs, .card');
 function pinchStart() {
   if (placing) { const d = domUnder(hand.x, hand.y); if (d) return pickDom(d); anchorAt(hand.x, hand.y); placing = false; sfx.good(); afterPlaced(); return; }
   const el = domUnder(hand.x, hand.y);
@@ -285,7 +300,8 @@ function takeItem(id, el) {
   held = makeModel(id); heldStep = step; shakes = 0; pourT = 0; lastY = hand.y; shakeDir = 0;
   const p = handAt(LIFT); held.position.copy(p || V(0, LIFT, 0));
   sfx.grab(); el.classList.add('sel');
-  say(s.how === 'pour' ? 'Hold the bottle over the pan to pour!' : s.how === 'shake' ? 'Hold it over the pan and shake your hand!' : s.target === 'free' ? 'Put it down next to the pan.' : `Now bring it to the ${s.target === 'burner' ? 'burner' : s.target} and let go.`);
+  const put = hand.source === 'hand' ? 'hold still there' : 'let go';
+  say(s.how === 'pour' ? 'Hold the bottle over the pan to pour!' : s.how === 'shake' ? 'Hold it over the pan and shake your hand!' : s.target === 'free' ? `Bring it next to the pan and ${put}.` : `Now bring it to the ${s.target === 'burner' ? 'burner' : s.target} and ${put}.`);
 }
 function pinchMove(dt) {
   if (!held) return;
@@ -338,7 +354,7 @@ function enterStep() {
   plateRing.visible = false;
   if (s.danger) { busy = true; $('sTitle').textContent = SAFETY[s.danger].title; $('sText').textContent = SAFETY[s.danger].text; $('safety').classList.remove('hide'); }
 }
-function closeSafety() { $('safety').classList.add('hide'); busy = false; say(STEPS[step].danger === 'stove' ? 'Stand back a little, then pinch the knob.' : 'Open UTENSIL and take the SPATULA.'); }
+function closeSafety() { $('safety').classList.add('hide'); busy = false; say(STEPS[step].danger === 'stove' ? 'Stand back a little, then point at the knob.' : 'Open UTENSIL and take the SPATULA.'); }
 function next() { step++; enterStep(); }
 
 function succeed() {
@@ -377,13 +393,13 @@ function finish() {
 }
 function afterPlaced() {
   $('recenter').classList.remove('hide');
-  say("Great, that's your burner! Open UTENSIL and pinch the PAN.");
+  say("Great, that's your burner! Open UTENSIL and choose the PAN.");
   enterStep();
 }
 
 /* ---------------- input: mouse / touch act like a hand ---------------- */
 addEventListener('pointerdown', e => {
-  if (hand.source === 'hand' || !started) return;
+  if (!started) return;      // a touch on the screen always works, even while hand tracking is on
   Object.assign(hand, { x: e.clientX, y: e.clientY, pinch: true, seen: true, source: 'pointer' }); pinchStart();
 });
 addEventListener('pointermove', e => { if (hand.source === 'hand') return; Object.assign(hand, { x: e.clientX, y: e.clientY, seen: true, source: 'pointer' }); });
@@ -391,14 +407,14 @@ addEventListener('pointerup', () => { if (hand.source !== 'pointer') return; han
 
 /* ---------------- hand tracking ---------------- */
 const video = $('cam'), hc = $('hand'), hx = hc.getContext('2d');
-let landmarker = null, lastVideoTime = -1, lostFor = 0, pinchOn = false;
+let landmarker = null, lastVideoTime = -1, lostFor = 0, lastP = null;
 async function loadHands() {
   try {
     const { FilesetResolver, HandLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
     const files = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
     const opts = d => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1 });
     try { landmarker = await HandLandmarker.createFromOptions(files, opts('GPU')); } catch (e) { landmarker = await HandLandmarker.createFromOptions(files, opts('CPU')); }
-    $('chip').textContent = '✋ Show your hand to the camera';
+    $('chip').textContent = '☝️ Show one finger to the camera';
   } catch (e) { console.warn(e); $('chip').textContent = 'Hand tracking not available: use your finger on the screen'; }
 }
 function toScreen(lm) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(innerWidth / vw, innerHeight / vh); return { x: lm.x * vw * s + (innerWidth - vw * s) / 2, y: lm.y * vh * s + (innerHeight - vh * s) / 2 }; }
@@ -406,32 +422,69 @@ const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,
 function trackHands(dt) {
   if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
   lastVideoTime = video.currentTime;
-  hx.clearRect(0, 0, hc.width, hc.height);
   const lms = landmarker.detectForVideo(video, performance.now()).landmarks?.[0];
   if (!lms) {
     lostFor += dt;
-    if (lostFor > .4 && hand.source === 'hand') { hand.seen = false; if (hand.pinch) { hand.pinch = false; pinchOn = false; pinchEnd(); } }
-    $('chip').classList.remove('on'); $('chip').textContent = '✋ Show your hand to the camera'; return;
+    if (lostFor > .3 && hand.source === 'hand') { hand.seen = false; lastP = null; }   // keep holding things: no accidental drops
+    $('chip').classList.remove('on'); $('chip').textContent = '☝️ Show one finger to the camera'; return;
   }
   lostFor = 0;
-  const P = lms.map(toScreen), size = Math.hypot(P[0].x - P[9].x, P[0].y - P[9].y), gap = Math.hypot(P[4].x - P[8].x, P[4].y - P[8].y) / size;
-  if (!pinchOn && gap < .28) pinchOn = true; else if (pinchOn && gap > .42) pinchOn = false;
-  const px = (P[4].x + P[8].x) / 2, py = (P[4].y + P[8].y) / 2, first = hand.source !== 'hand' || !hand.seen;
-  hand.source = 'hand'; hand.seen = true;
-  hand.x = first ? px : THREE.MathUtils.lerp(hand.x, px, .55); hand.y = first ? py : THREE.MathUtils.lerp(hand.y, py, .55);
-  if (pinchOn && !hand.pinch) { hand.pinch = true; pinchStart(); }
-  if (!pinchOn && hand.pinch) { hand.pinch = false; pinchEnd(); }
-  $('chip').classList.add('on'); $('chip').textContent = pinchOn ? '✊ Pinching' : '✋ Hand found: pinch to grab';
-  hx.lineWidth = 3; hx.strokeStyle = 'rgba(255,255,255,.7)'; hx.beginPath(); for (const [a, b] of BONES) { hx.moveTo(P[a].x, P[a].y); hx.lineTo(P[b].x, P[b].y); } hx.stroke();
-  hx.fillStyle = '#fff'; for (const p of P) { hx.beginPath(); hx.arc(p.x, p.y, 3.5, 0, 7); hx.fill(); }
-  hx.lineWidth = 4; hx.strokeStyle = '#f08a3c'; hx.fillStyle = 'rgba(240,138,60,.9)';
-  hx.beginPath(); hx.arc(hand.x, hand.y, hand.pinch ? 10 : 16, 0, 7); hand.pinch ? hx.fill() : hx.stroke();
+  if (hand.source === 'pointer' && hand.pinch) return;      // a finger is dragging on the screen right now
+  const P = lastP = lms.map(toScreen), tip = P[8], first = hand.source !== 'hand' || !hand.seen;
+  hand.source = 'hand'; hand.seen = true; hand.pinch = false;
+  hand.x = first ? tip.x : THREE.MathUtils.lerp(hand.x, tip.x, .45); hand.y = first ? tip.y : THREE.MathUtils.lerp(hand.y, tip.y, .45);
+  $('chip').classList.add('on'); $('chip').textContent = held ? '☝️ Holding: move it and hold still to put it down' : '☝️ Point and hold to choose';
+}
+
+/* point-and-hold: keep your fingertip on something for a moment to choose it */
+const DWELL = { dom: .65, knob: .75, drop: .7, burner: 1, cancel: 1 };
+let dw = { key: null, t: 0, x: 0, y: 0, need: 1 }, lockKey = null;
+function dwellUpdate(dt) {
+  if (hand.source !== 'hand' || !hand.seen) { dw.key = null; dw.t = 0; return; }
+  let key = null, el = null, kind = null;
+  const panel = overPanel(hand.x, hand.y);
+  if (placing) { el = domUnder(hand.x, hand.y); if (el) kind = 'dom'; else kind = 'burner'; }
+  else if (held) {
+    const s = STEPS[heldStep];
+    if (!panel) held.userData.left = true;
+    if (panel && held.userData.left) kind = 'cancel';
+    else if (s.how === 'drop' && !panel && (s.target === 'free' ? !handOver('pan') : handOver(s.target))) kind = 'drop';
+  } else {
+    el = domUnder(hand.x, hand.y);
+    if (el) kind = 'dom';
+    else if (!busy && knob.visible && Math.hypot(screenOf(knob).x - hand.x, screenOf(knob).y - hand.y) < 80) kind = 'knob';
+  }
+  if (kind) key = kind === 'dom' ? 'dom:' + el.dataset.pick : kind;
+  if (key !== lockKey) lockKey = null;
+  const moved = Math.hypot(hand.x - dw.x, hand.y - dw.y) > (kind === 'dom' ? 60 : 32);
+  if (key !== dw.key || (moved && kind !== 'dom')) dw = { key, t: 0, x: hand.x, y: hand.y, need: DWELL[kind] || 1 };
+  if (!key || key === lockKey) { dw.t = 0; return; }
+  dw.t += dt;
+  if (dw.t < dw.need) return;
+  lockKey = key; dw.t = 0;                         // fire once, then wait until you point somewhere else
+  if (kind === 'dom') pickDom(el);
+  else if (kind === 'knob') turnKnob();
+  else if (kind === 'drop') pinchEnd();
+  else if (kind === 'cancel') { say('OK, put it back. Choose again!'); removeHeld(); }
+  else if (kind === 'burner') { anchorAt(hand.x, hand.y); placing = false; sfx.good(); afterPlaced(); }
+}
+function drawHand() {
+  hx.clearRect(0, 0, hc.width, hc.height);
+  if (hand.source !== 'hand' || !hand.seen || !lastP) return;
+  const P = lastP;
+  hx.lineWidth = 3; hx.strokeStyle = 'rgba(255,255,255,.6)'; hx.beginPath(); for (const [a, b] of BONES) { hx.moveTo(P[a].x, P[a].y); hx.lineTo(P[b].x, P[b].y); } hx.stroke();
+  // cursor + a ring that fills while you hold still
+  hx.fillStyle = '#fff'; hx.beginPath(); hx.arc(hand.x, hand.y, 7, 0, 7); hx.fill();
+  hx.lineWidth = 5; hx.strokeStyle = 'rgba(255,255,255,.55)'; hx.beginPath(); hx.arc(hand.x, hand.y, 20, 0, 7); hx.stroke();
+  if (dw.key && dw.key !== lockKey && dw.t > 0) {
+    hx.strokeStyle = '#f08a3c'; hx.beginPath(); hx.arc(hand.x, hand.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.min(dw.t / dw.need, 1) * Math.PI * 2); hx.stroke();
+  }
 }
 
 /* hover: highlight what the hand is pointing at in the panels */
 let hoverEl = null;
 function updateHover() {
-  const el = hand.seen && hand.source === 'hand' ? domUnder(hand.x, hand.y) : null;
+  const el = hand.seen && hand.source === 'hand' && !held ? domUnder(hand.x, hand.y) : null;
   if (el !== hoverEl) { hoverEl?.classList.remove('hover'); el?.classList.add('hover'); hoverEl = el; }
 }
 
@@ -451,7 +504,7 @@ $('go').onclick = async () => {
   }
   $('start').remove(); started = true;
   renderList(); renderNeeds(); showStep();
-  say('Point your phone at your stove. Pinch (or tap) the middle of the burner you will use.');
+  say('Point your phone at your stove. Then point your finger at (or tap) the burner you will use.');
 };
 function resize() { fitCamera(); renderer.setSize(innerWidth, innerHeight); hc.width = innerWidth; hc.height = innerHeight; }
 addEventListener('resize', resize); resize();
@@ -461,9 +514,9 @@ renderList();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(t => {
   const dt = Math.min(clock.getDelta(), .1);
-  applyOrientation(); trackHands(dt); updateHover();
+  applyOrientation(); trackHands(dt); updateHover(); dwellUpdate(dt); drawHand();
   if (kitchen.visible) {
-    if (hand.pinch) pinchMove(dt);
+    if (hand.pinch || (held && hand.source === 'hand')) pinchMove(dt);
     targetRing.scale.setScalar(1 + Math.sin(t / 200) * .04);
     for (const c of kitchen.children) if (c.userData.shadow && c.userData.shadow.visible) {
       const sh = c.userData.shadow; sh.position.x = c.position.x; sh.position.z = c.position.z;
@@ -489,4 +542,5 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-window.KQ = { hand, get step() { return step; }, get held() { return held; }, kitchen, camera, knob, THREE };
+window.KQ = { hand, get step() { return step; }, get held() { return held; }, kitchen, camera, knob, THREE,
+  tick(dt) { applyOrientation(); kitchen.updateMatrixWorld(true); camera.updateMatrixWorld(); updateHover(); dwellUpdate(dt); if (held && hand.source === 'hand') pinchMove(dt); } };   // test helper: run one frame by hand

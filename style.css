@@ -36,6 +36,9 @@ canvas { display: block; position: fixed; inset: 0; z-index: 1; }
 .panel { position: absolute; border-radius: 4.5vh; overflow: hidden; }
 .panel header { display: flex; align-items: center; gap: 1.6vh; padding: 2.6vh 2.4vh 1.6vh; }
 .panel h2 { margin: 0; font-size: max(16px, 5.6vh); font-weight: 600; letter-spacing: .02em; }
+.panel header.backable { cursor: pointer; margin: 1vh 1vh 0; border-radius: 3.2vh; padding: 1.6vh 1.6vh 1.4vh; background: rgba(255,255,255,.14); }
+.panel header.backable.hover { background: var(--glass-dark); }
+.panel header.backable .back { width: 7.6vh; height: 7.6vh; background-color: rgba(255,255,255,.4); }
 .back { width: 5.6vh; height: 5.6vh; min-width: 22px; min-height: 22px; border-radius: 50%; border: 0; padding: 0; flex: none;
   background: rgba(255,255,255,.28) url("assets/img/sym-back.png") center / 45% no-repeat; }
 span.back { opacity: .9; }
