@@ -501,8 +501,6 @@ function updateHover() {
 
 /* ---------------- start ---------------- */
 let started = false;
-const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-if (isIOS && !navigator.standalone) $('homeTip').classList.remove('hide');
 $('go').onclick = async () => {
   audio();
   if (typeof DeviceOrientationEvent?.requestPermission === 'function') { try { await DeviceOrientationEvent.requestPermission(); } catch (e) {} }
