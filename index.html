@@ -10,9 +10,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/img/hotdog.png">
 <title>Kitchen Quest VR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="mode-start">
 <video id="cam" playsinline muted autoplay></video>
 <canvas id="hand"></canvas>
 
@@ -20,21 +23,44 @@
 <div id="rotate"><div class="phone"></div><p>Turn your phone sideways<br>to play Kitchen Quest</p></div>
 
 <!-- start -->
-<div id="start" class="glass-screen">
-  <div class="glass box">
-    <h1>I AM THE CHEF</h1>
-    <img src="assets/img/hotdog.png" alt="Hotdog">
-    <p>Cook a <b>HOTDOG</b> on your real stove. Hold the phone in one hand. With your other hand, <b>point one finger</b> at something and <b>hold still</b> to choose it.</p>
-    <button id="go" class="pill">Start</button>
-    <small>Camera needed · You can also tap or drag on the screen</small>
+<section id="start" class="screen">
+  <div class="pixel kicker">COOKING GAME</div>
+  <div class="glass start-card">
+    <div class="start-art"><img src="assets/card-chef.png" alt=""></div>
+    <div class="start-info">
+      <h1>I Am The Chef</h1>
+      <p>Cook real dishes on <b>your own stove</b>. Hold the phone in one hand. With the other hand, <b>point one finger</b> at something and <b>hold still</b> to choose it.</p>
+      <div class="chips" id="startChips"></div>
+      <button id="go" class="pill primary">Start</button>
+    </div>
   </div>
-</div>
+  <small class="start-note">Camera needed · You can also tap the screen</small>
+</section>
+
+<!-- recipe choosing -->
+<section id="menu" class="screen">
+  <div class="glass menu-panel">
+    <div class="pixel menu-title">RECIPE CHOOSING</div>
+    <div class="menu-tabs">
+      <button class="lvl on" data-pick="level:basic">BASIC</button>
+      <button class="lvl" data-pick="level:advanced" id="lvlAdv">ADVANCED</button>
+    </div>
+    <div class="menu-row" id="menuRow"></div>
+    <div class="menu-foot" id="menuFoot"></div>
+  </div>
+</section>
 
 <div id="ui">
-  <!-- left: list panel (SAUCE / INGREDIENT / UTENSIL) -->
+  <!-- left: list panel (INGREDIENT categories / SAUCE / UTENSIL) -->
   <section id="left" class="glass panel">
-    <header><span class="back" aria-label="Back"></span><h2 id="leftTitle">INGREDIENT</h2></header>
+    <header><h2 id="leftTitle">INGREDIENT</h2></header>
     <div id="list"></div>
+  </section>
+
+  <!-- middle pop-up: the items of one category -->
+  <section id="catPop" class="glass panel hide">
+    <header data-pick="back" class="backable"><span class="back"></span><h3 id="popTitle"></h3></header>
+    <div id="popList"></div>
   </section>
 
   <!-- top: tabs -->
@@ -42,22 +68,22 @@
     <button class="tab" data-pick="tab:ingredient"><img src="assets/img/sym-ingredient.png" alt="">INGREDIENT</button>
     <button class="tab" data-pick="tab:sauce"><img src="assets/img/sym-sauce.png" alt="">SAUCE</button>
     <button class="tab" data-pick="tab:utensil"><img src="assets/img/sym-utensil.png" alt="">UTENSIL</button>
-    <button class="more" aria-label="More"><img src="assets/img/sym-more.png" alt=""></button>
   </nav>
 
-  <!-- right: the dish + what it needs -->
+  <!-- right: the dish + its steps -->
   <section id="dish" class="glass panel">
-    <header><span class="back"></span><h2>HOTDOG</h2></header>
-    <img src="assets/img/hotdog.png" alt="Hotdog">
-    <div class="cal">250-300 Calorie</div>
+    <header><span class="back" data-pick="menu"></span><h2 id="dishName">HOTDOG</h2><button class="re" data-pick="recenter" aria-label="Pick burner again">⟳</button></header>
+    <img id="dishImg" src="assets/img/hotdog.png" alt="">
+    <div class="cal" id="dishCal"></div>
+    <div class="bar"><i id="dishBar"></i></div>
   </section>
-  <section id="needs" class="glass panel">
-    <header><span class="back"></span><h2>INGREDIENT</h2></header>
-    <div id="needList"></div>
+  <section id="steps" class="glass panel">
+    <header><h2>STEPS</h2><span id="stepCount"></span></header>
+    <ol id="stepList"></ol>
   </section>
 
   <!-- step + Pankie -->
-  <div id="step" class="glass"><span id="stepNum"></span><span id="stepText"></span></div>
+  <div id="step"><span id="stepNum"></span><span id="stepText"></span></div>
   <div id="guide"><img src="assets/pankie.png" alt="Pankie"><div id="say"></div></div>
   <div id="chip">Loading hand tracking…</div>
   <div id="place" class="hide">
@@ -73,18 +99,34 @@
       <div class="att">ATTENTION!</div>
       <h3 id="sTitle"></h3>
       <p id="sText"></p>
-      <button id="sOk" class="pill" data-pick="ok">I'll be careful!</button>
-    </div>
-  </div>
-  <div id="done" class="hide pop">
-    <div class="glass card">
-      <img src="assets/img/hotdog.png" alt="Hotdog" class="reward">
-      <h3>HOTDOG IS READY!</h3>
-      <p>Great job, chef! You cooked on a real stove and stayed safe.</p>
-      <button id="again" class="pill" data-pick="again">Cook again</button>
+      <button id="sOk" class="pill primary" data-pick="ok">I'll be careful!</button>
     </div>
   </div>
 </div>
+
+<!-- finished -->
+<section id="done" class="screen">
+  <div class="glass done-panel">
+    <div class="pixel done-title">EXCELLENT!</div>
+    <div class="done-body">
+      <div class="done-dish"><img id="doneImg" src="" alt=""></div>
+      <div class="done-info">
+        <h2 id="doneName"></h2>
+        <p id="doneCal"></p>
+        <ul id="doneStats"></ul>
+        <div id="doneSafety"></div>
+      </div>
+    </div>
+    <div class="done-actions">
+      <button class="pill" data-pick="again">Cook again</button>
+      <button class="pill primary" data-pick="menu">Back to menu</button>
+    </div>
+  </div>
+  <img class="eggie-done" src="assets/eggie.png" alt="Eggie">
+</section>
+
+<div id="praise" class="hide"><img src="assets/eggie.png" alt=""><span class="pixel" id="praiseText">Great!</span></div>
+<canvas id="confetti"></canvas>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
