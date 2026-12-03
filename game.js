@@ -90,7 +90,7 @@ const ADVANCED = [{ name: 'TOMATO & EGG', cal: '200-250 Calorie' }, { name: 'STE
 const PRAISE = ['Great!', 'Excellent!', 'Nice job!', 'Yummy!', 'Super chef!'];
 const COOK_SECONDS = 6;
 const LIFT = .1;                      // m above the stove while you hold something
-let stoveH = +localStorage.getItem('kq-h') || .8;   // m from phone down to the stove top (no depth sensor on the web); Smaller/Bigger changes it
+let stoveH = +localStorage.getItem('kq-h2') || .5;   // m from phone down to the stove top (no depth sensor on the web); Smaller/Bigger changes it
 const KNOB_SPOT = new THREE.Vector3(.17, .01, .15);
 const ADD = { bun: .012, sausage: .016, lettuce: .008, bread: .014, egg: .008, greens: .012, chopped: .01 };   // how much each layer adds on the plate
 
@@ -187,7 +187,8 @@ function hintTab() {   // the tab you need next glows
 }
 function showStep() {
   const s = STEPS[step];
-  $('place').classList.toggle('hide', !(mode === 'cook' && !placing && anchored && step === 0));
+  $('place').classList.toggle('hide', !(mode === 'cook' && (placing || (anchored && step === 0))));
+  document.querySelector('#place [data-pick=recenter]').hidden = placing;
   $('stepNum').textContent = s ? `${step + 1}/${STEPS.length}` : '✓';
   $('stepText').textContent = placing ? 'Show me your burner' : s ? s.text : `${R.name} is ready!`;
   $('stepCount').textContent = `${Math.min(step, STEPS.length)}/${STEPS.length}`;
@@ -211,7 +212,7 @@ function pickDom(el) {
   else if (v === 'soon') { sfx.bad(); el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); }
   else if (v === 'menu') goMenu();
   else if (v === 'again') startDish(R.id);
-  else if (v.startsWith('size:')) resizeKitchen(v.endsWith('+') ? 1 / 1.2 : 1.2);
+  else if (v.startsWith('size:')) resizeKitchen(v.endsWith('+') ? 1 / 1.12 : 1.12);
   else if (v === 'recenter') { placing = true; removeHeld(); showStep(); say(`Point at (or tap) the middle of your burner${hand.source === 'hand' ? ' and hold still' : ''}.`); }
 }
 
@@ -381,7 +382,7 @@ function anchorAt(x, y) {
 function resizeKitchen(f) {
   if (!kitchen.visible) return;
   const p = screenOf(kitchen);
-  stoveH = THREE.MathUtils.clamp(stoveH * f, .35, 2); localStorage.setItem('kq-h', stoveH.toFixed(3));
+  stoveH = THREE.MathUtils.clamp(stoveH * f, .35, 2); localStorage.setItem('kq-h2', stoveH.toFixed(3));
   const rot = kitchen.rotation.y; anchorAt(p.x, p.y); kitchen.rotation.y = rot;
 }
 
@@ -423,11 +424,17 @@ function domUnder(x, y, r = MAGNET) {
   return best;
 }
 const overPanel = (x, y) => !!document.elementFromPoint(x, y)?.closest?.('.panel, #tabs, .card');
+function previewBurner() {   // while choosing the burner, the yellow ring sits where you point, at its real size
+  if (mode !== 'cook' || !placing) return;
+  const free = hand.seen && !domUnder(hand.x, hand.y, 0) && !overPanel(hand.x, hand.y);
+  if (free) anchorAt(hand.x, hand.y); else if (!kitchen.visible) anchorAt(innerWidth / 2, innerHeight * .6);
+  targetRing.visible = true; targetRing.position.set(0, .003, 0);
+}
 function placeBurner(x, y) {
-  anchorAt(x, y); placing = false; sfx.good();
+  anchorAt(x, y); placing = false; sfx.good(); setRing();
   $('place').classList.remove('hide');
   if (anchored) { showStep(); say('Got it! Back to cooking.'); return; }
-  anchored = true; showStep();
+  anchored = true; showStep(); setRing();
   say("Great, that's your burner! Pan ring too big or small? Use Smaller / Bigger.");
   setTimeout(() => { if (mode === 'cook' && step === 0 && !held) say(STEPS[0].hint); }, 2600);
   enterStep();
@@ -568,7 +575,7 @@ function startDish(id) {
   R = RECIPES.find(r => r.id === id) || RECIPES[0]; STEPS = R.steps; step = 0; tab = 'ingredient'; cat = null;
   resetScene(); renderDish(); setMode('cook'); $('list').scrollTop = 0; renderList();
   $('safety').classList.add('hide'); startTime = performance.now();
-  if (!anchored) { placing = true; $('place').classList.add('hide'); showStep(); setRing(); say('Point your phone at your stove. Then point at (or tap) the burner you will use.'); }
+  if (!anchored) { placing = true; $('place').classList.add('hide'); showStep(); setRing(); say('Point at the burner you will use. Make the yellow ring as big as your real burner (Smaller / Bigger), then hold still on it.'); }
   else { placing = false; say(`Let's make a ${R.name.toLowerCase()}! ${STEPS[0].hint}`); enterStep(); }
 }
 function finish() {
@@ -674,6 +681,23 @@ function dwellUpdate(dt) {
   else if (kind === 'cancel') { say('OK, put it back. Choose again!'); removeHeld(); }
   else if (kind === 'burner') placeBurner(hand.x, hand.y);
 }
+const oc = $('occ'), ox = oc.getContext('2d');
+function drawOcclusion() {   // paint your real hand (from the camera) over the 3D pan, so it looks in front
+  ox.clearRect(0, 0, oc.width, oc.height);
+  if (hand.source !== 'hand' || !hand.seen || !lastP || mode !== 'cook' || !video.videoWidth) return;
+  const P = lastP, w = Math.hypot(P[5].x - P[17].x, P[5].y - P[17].y) * .3 + 4;
+  ox.save(); ox.lineCap = ox.lineJoin = 'round'; ox.strokeStyle = ox.fillStyle = '#000'; ox.lineWidth = w;
+  ox.beginPath();
+  for (const [a, b] of BONES) { if (held && a >= 6 && a <= 7) continue; ox.moveTo(P[a].x, P[a].y); ox.lineTo(P[b].x, P[b].y); }   // holding: leave the fingertip off so the item stays visible
+  ox.stroke();
+  ox.beginPath(); [0, 1, 5, 9, 13, 17].forEach((i, k) => k ? ox.lineTo(P[i].x, P[i].y) : ox.moveTo(P[i].x, P[i].y)); ox.closePath(); ox.fill(); ox.stroke();
+  const ax = P[0].x - P[9].x, ay = P[0].y - P[9].y;   // wrist + arm
+  ox.lineWidth = w * 2.2; ox.beginPath(); ox.moveTo(P[0].x, P[0].y); ox.lineTo(P[0].x + ax * 4, P[0].y + ay * 4); ox.stroke();
+  ox.globalCompositeOperation = 'source-in';
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(innerWidth / vw, innerHeight / vh);
+  ox.drawImage(video, (innerWidth - vw * s) / 2, (innerHeight - vh * s) / 2, vw * s, vh * s);
+  ox.restore();
+}
 function drawHand() {
   hx.clearRect(0, 0, hc.width, hc.height);
   if (hand.source !== 'hand' || !hand.seen || !lastP) return;
@@ -725,7 +749,7 @@ $('go').onclick = async () => {
   }
   started = true; goMenu();
 };
-function resize() { fitCamera(); renderer.setSize(innerWidth, innerHeight); hc.width = cc.width = innerWidth; hc.height = cc.height = innerHeight; }
+function resize() { fitCamera(); renderer.setSize(innerWidth, innerHeight); hc.width = cc.width = oc.width = innerWidth; hc.height = cc.height = oc.height = innerHeight; }
 addEventListener('resize', resize); resize();
 renderStartChips();
 
@@ -756,7 +780,7 @@ function update(dt, t) {
 }
 renderer.setAnimationLoop(t => {
   const dt = Math.min(clock.getDelta(), .1);
-  applyOrientation(); trackHands(dt); edgeScroll(dt); updateHover(); dwellUpdate(dt); drawHand(); drawConfetti();
+  applyOrientation(); trackHands(dt); edgeScroll(dt); updateHover(); dwellUpdate(dt); previewBurner(); drawOcclusion(); drawHand(); drawConfetti();
   update(dt, t);
   renderer.render(scene, camera);
 });
@@ -764,4 +788,4 @@ renderer.setAnimationLoop(t => {
 window.KQ = { hand, get step() { return step; }, get held() { return held; }, get mode() { return mode; }, get R() { return R; }, get placing() { return placing; },
   get busy() { return busy; }, get cooking() { return cooking; }, get moving() { return moving; }, get plate() { return plate; }, get board() { return board; },
   kitchen, camera, knob, THREE, startDish, pickDom, finish, ITEMS, get pan() { return pan; }, get dw() { return dw; }, get settle() { return settle; }, get lockKey() { return lockKey; },
-  tick(dt) { applyOrientation(); kitchen.updateMatrixWorld(true); camera.updateMatrixWorld(); edgeScroll(dt); updateHover(); dwellUpdate(dt); update(dt, performance.now()); } };   // test helper: run one frame by hand
+  tick(dt) { applyOrientation(); kitchen.updateMatrixWorld(true); camera.updateMatrixWorld(); edgeScroll(dt); updateHover(); dwellUpdate(dt); previewBurner(); update(dt, performance.now()); } };   // test helper: run one frame by hand
