@@ -1,0 +1,10 @@
+{
+  "name": "Kitchen Quest VR",
+  "short_name": "Kitchen Quest",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#8d8f96",
+  "theme_color": "#8d8f96",
+  "icons": [{ "src": "assets/img/hotdog.png", "sizes": "512x512", "type": "image/png" }]
+}

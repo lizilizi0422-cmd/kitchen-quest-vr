@@ -60,7 +60,7 @@ const STEPS = [
 const PRAISE = ['Great!', 'Excellent!', 'Nice job!', 'Yummy!', 'Super chef!'];
 const COOK_SECONDS = 6;
 const LIFT = .1;                      // m above the stove while you hold something
-const ASSUMED_HEIGHT = .45;           // m from phone to stove top (no depth sensor on the web)
+let stoveH = +localStorage.getItem('kq-h') || .8;   // m from phone down to the stove top (no depth sensor on the web); Smaller/Bigger changes it
 const PLATE_SPOT = new THREE.Vector3(-.17, 0, .19);   // front-left of the pan, so the side panels never cover it
 const KNOB_SPOT = new THREE.Vector3(.17, .01, .15);
 
@@ -133,6 +133,7 @@ function pickDom(el) {
   else if (v.startsWith('item:')) return takeItem(v.slice(5), el);
   else if (v === 'ok') closeSafety();
   else if (v === 'again') location.reload();
+  else if (v.startsWith('size:')) resizeKitchen(v.endsWith('+') ? 1 / 1.2 : 1.2);
   else if (v === 'recenter') { placing = true; say(`Point at (or tap) the middle of your burner${hand.source === 'hand' ? ' and hold still' : ''}.`); }
 }
 
@@ -246,13 +247,21 @@ function fitCamera() {      // phone back cameras see about 66° across
 function anchorAt(x, y) {
   camera.updateMatrixWorld();
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
-  const stoveTop = new THREE.Plane(V(0, 1, 0), ASSUMED_HEIGHT);           // y = -ASSUMED_HEIGHT
+  const stoveTop = new THREE.Plane(V(0, 1, 0), stoveH);                   // y = -stoveH
   const hit = V(0, 0, 0);
-  if (!ray.ray.intersectPlane(stoveTop, hit)) { hit.copy(camera.position).add(V(0, -ASSUMED_HEIGHT, -.35)); }
+  if (!ray.ray.intersectPlane(stoveTop, hit)) { hit.copy(camera.position).add(V(0, -stoveH, -stoveH * .8)); }
   kitchen.position.copy(hit);
   const f = V(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
   kitchen.rotation.y = Math.atan2(-f.x, -f.z);
   kitchen.visible = true;
+}
+
+/* Smaller / Bigger: slide the whole kitchen farther or closer along your view, so the pan matches your real burner */
+function resizeKitchen(f) {
+  if (!kitchen.visible) return;
+  const p = screenOf(kitchen);
+  stoveH = THREE.MathUtils.clamp(stoveH * f, .3, 2); localStorage.setItem('kq-h', stoveH.toFixed(3));
+  const rot = kitchen.rotation.y; anchorAt(p.x, p.y); kitchen.rotation.y = rot;
 }
 
 /* ---------------- the hand (MediaPipe or mouse/touch) ---------------- */
@@ -392,8 +401,8 @@ function finish() {
   setTimeout(() => $('done').classList.remove('hide'), 1400);
 }
 function afterPlaced() {
-  $('recenter').classList.remove('hide');
-  say("Great, that's your burner! Open UTENSIL and choose the PAN.");
+  $('place').classList.remove('hide');
+  say("Great, that's your burner! Pan ring too big or small? Use Smaller / Bigger. Then open UTENSIL and choose the PAN.");
   enterStep();
 }
 
@@ -412,7 +421,7 @@ async function loadHands() {
   try {
     const { FilesetResolver, HandLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
     const files = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-    const opts = d => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1 });
+    const opts = d => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .3, minHandPresenceConfidence: .3, minTrackingConfidence: .3 });
     try { landmarker = await HandLandmarker.createFromOptions(files, opts('GPU')); } catch (e) { landmarker = await HandLandmarker.createFromOptions(files, opts('CPU')); }
     $('chip').textContent = '☝️ Show one finger to the camera';
   } catch (e) { console.warn(e); $('chip').textContent = 'Hand tracking not available: use your finger on the screen'; }
@@ -432,7 +441,9 @@ function trackHands(dt) {
   if (hand.source === 'pointer' && hand.pinch) return;      // a finger is dragging on the screen right now
   const P = lastP = lms.map(toScreen), tip = P[8], first = hand.source !== 'hand' || !hand.seen;
   hand.source = 'hand'; hand.seen = true; hand.pinch = false;
-  hand.x = first ? tip.x : THREE.MathUtils.lerp(hand.x, tip.x, .45); hand.y = first ? tip.y : THREE.MathUtils.lerp(hand.y, tip.y, .45);
+  // a far-away (small) hand jitters more on screen, so smooth it a bit more
+  const size = Math.hypot(P[0].x - P[9].x, P[0].y - P[9].y), k = size < 60 ? .3 : .45;
+  hand.x = first ? tip.x : THREE.MathUtils.lerp(hand.x, tip.x, k); hand.y = first ? tip.y : THREE.MathUtils.lerp(hand.y, tip.y, k);
   $('chip').classList.add('on'); $('chip').textContent = held ? '☝️ Holding: move it and hold still to put it down' : '☝️ Point and hold to choose';
 }
 
@@ -461,7 +472,7 @@ function dwellUpdate(dt) {
   if (!key || key === lockKey) { dw.t = 0; return; }
   dw.t += dt;
   if (dw.t < dw.need) return;
-  lockKey = key; dw.t = 0;                         // fire once, then wait until you point somewhere else
+  lockKey = key.startsWith('dom:size') ? null : key; dw.t = 0;   // fire once (size buttons repeat), then wait until you point somewhere else
   if (kind === 'dom') pickDom(el);
   else if (kind === 'knob') turnKnob();
   else if (kind === 'drop') pinchEnd();
@@ -490,6 +501,8 @@ function updateHover() {
 
 /* ---------------- start ---------------- */
 let started = false;
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (isIOS && !navigator.standalone) $('homeTip').classList.remove('hide');
 $('go').onclick = async () => {
   audio();
   if (typeof DeviceOrientationEvent?.requestPermission === 'function') { try { await DeviceOrientationEvent.requestPermission(); } catch (e) {} }

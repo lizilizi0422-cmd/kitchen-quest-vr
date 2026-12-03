@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kitchen Quest">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/img/hotdog.png">
 <title>Kitchen Quest VR</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -22,6 +27,7 @@
     <p>Cook a <b>HOTDOG</b> on your real stove. Hold the phone in one hand. With your other hand, <b>point one finger</b> at something and <b>hold still</b> to choose it.</p>
     <button id="go" class="pill">Start</button>
     <small>Camera needed · You can also tap or drag on the screen</small>
+    <small id="homeTip" class="hide">Full screen on iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>, then open Kitchen Quest from its icon.</small>
   </div>
 </div>
 
@@ -55,7 +61,11 @@
   <div id="step" class="glass"><span id="stepNum"></span><span id="stepText"></span></div>
   <div id="guide"><img src="assets/pankie.png" alt="Pankie"><div id="say"></div></div>
   <div id="chip">Loading hand tracking…</div>
-  <button id="recenter" class="glass small hide" data-pick="recenter">Pick burner again</button>
+  <div id="place" class="hide">
+    <button class="glass" data-pick="size:-">− Smaller</button>
+    <button class="glass" data-pick="recenter">Pick burner again</button>
+    <button class="glass" data-pick="size:+">+ Bigger</button>
+  </div>
 
   <!-- pop-ups -->
   <div id="safety" class="hide pop">
